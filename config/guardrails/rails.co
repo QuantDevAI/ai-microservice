@@ -1,0 +1,11 @@
+define flow self check input
+  $allowed = execute check_input
+
+  if not $allowed
+    return
+
+define flow self check output
+  $allowed = execute check_output
+
+  if not $allowed
+    return
