@@ -101,3 +101,77 @@ def get_candidate_movies(
         movies.append(movie)
 
     return movies
+
+def get_candidate_movies_outside_genres(
+    genres: list[str],
+    limit: int = 30,
+) -> list[dict[str, Any]]:
+    if not settings.database_url:
+        raise RuntimeError("DATABASE_URL não configurada.")
+
+    conditions = [
+        "f.title_type = 'movie'",
+        "COALESCE(f.is_adult, FALSE) = FALSE",
+        "f.primary_title IS NOT NULL",
+        "a.average_rating IS NOT NULL",
+        """
+        NOT EXISTS (
+            SELECT 1
+            FROM jsonb_array_elements_text(
+                CASE
+                    WHEN jsonb_typeof(f.genres) = 'array'
+                    THEN f.genres
+                    ELSE '[]'::jsonb
+                END
+            ) AS genre(value)
+            WHERE LOWER(genre.value) = ANY(%s)
+        )
+        """,
+    ]
+
+    params: list[Any] = [
+        [genre.lower() for genre in genres]
+    ]
+
+    query = f"""
+        SELECT
+            f.tconst,
+            f.primary_title,
+            f.start_year,
+            f.runtime_minutes,
+            f.genres,
+            a.average_rating,
+            a.num_votes
+        FROM etl_filmes AS f
+        INNER JOIN etl_avaliacoes_filmes AS a
+            ON a.tconst = f.tconst
+        WHERE {" AND ".join(conditions)}
+        ORDER BY
+            a.average_rating DESC,
+            a.num_votes DESC NULLS LAST
+        LIMIT %s
+    """
+
+    params.append(limit)
+
+    with psycopg.connect(
+        settings.database_url,
+        row_factory=dict_row,
+        connect_timeout=10,
+    ) as connection:
+        rows = connection.execute(query, params).fetchall()
+
+    movies = []
+
+    for row in rows:
+        movie = dict(row)
+
+        if isinstance(movie.get("genres"), str):
+            try:
+                movie["genres"] = json.loads(movie["genres"])
+            except json.JSONDecodeError:
+                movie["genres"] = []
+
+        movies.append(movie)
+
+    return movies

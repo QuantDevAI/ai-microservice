@@ -228,3 +228,45 @@ Regras:
             reasons[movie_id] = reason.strip()[:500]
 
     return reasons
+
+async def generate_cinematic_profile(
+    genres: list[str],
+) -> str:
+    prompt = f"""
+Crie uma personalidade cinematográfica para um usuário
+do Pipocai com base exclusivamente nos gêneros favoritos.
+
+Gêneros favoritos:
+{json.dumps(genres, ensure_ascii=False)}
+
+Retorne somente JSON:
+{{
+    "description": "Descrição da personalidade cinematográfica."
+}}
+
+Regras:
+- Escreva em português brasileiro.
+- Máximo de 3 linhas.
+- Seja criativo, natural e envolvente.
+- Descreva o estilo cinematográfico do usuário.
+- Não invente informações pessoais.
+- Não faça suposições sobre personalidade fora do
+  contexto de preferências cinematográficas.
+- Evite simplesmente listar os gêneros.
+- Não inclua explicações fora do JSON.
+"""
+
+    data = _parse_json(await _chat(prompt))
+
+    description = data.get("description")
+
+    if not isinstance(description, str) or not description.strip():
+        raise ValueError("O Ollama não gerou uma descrição válida.")
+
+    lines = [
+        line.strip()
+        for line in description.strip().splitlines()
+        if line.strip()
+    ]
+
+    return "\n".join(lines[:3])[:500]

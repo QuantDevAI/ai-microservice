@@ -8,8 +8,16 @@ from app.core.config import settings
 from app.schemas.recommendation import (
     ApiEnvelope,
     MessageRequest,
+    GenresRequest,
+    ProfileEnvelope,
+    RecommendationEnvelope,
 )
 from app.services.recommender import recommend
+from app.services.profile_service import generate_profile
+from app.services.genre_recommender import (
+    recommend_favorite_genres,
+    recommend_unexpected_genre,
+)
 
 
 router = APIRouter(prefix="/pipocai", tags=["Pipocai"])
@@ -31,6 +39,8 @@ def validate_api_key(x_api_key: str | None) -> None:
         )
 
 
+# ENDPOINT EXISTENTE - MANTIDO
+
 @router.post(
     "/conversation/messages",
     response_model=ApiEnvelope,
@@ -46,7 +56,6 @@ async def send_message(
         return {"data": payload}
 
     except (httpx.HTTPError, ValueError) as exc:
-        # Não exponha detalhes internos, URLs privadas ou credenciais.
         raise HTTPException(
             status_code=503,
             detail=(
@@ -68,4 +77,105 @@ async def send_message(
         raise HTTPException(
             status_code=503,
             detail="O serviço não está configurado corretamente.",
+        ) from exc
+
+
+# NOVO ENDPOINT 1 - PERSONALIDADE CINEMATOGRÁFICA
+
+@router.post(
+    "/profile",
+    response_model=ProfileEnvelope,
+)
+async def cinematic_profile(
+    request: GenresRequest,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    validate_api_key(x_api_key)
+
+    try:
+        payload = await generate_profile(request.genres)
+        return {"data": payload}
+
+    except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível gerar sua personalidade cinematográfica.",
+        ) from exc
+
+
+# NOVO ENDPOINT 2 - FILME DOS GÊNEROS FAVORITOS
+
+@router.post(
+    "/recommendations/favorite",
+    response_model=RecommendationEnvelope,
+)
+async def favorite_genre_recommendation(
+    request: GenresRequest,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    validate_api_key(x_api_key)
+
+    try:
+        payload = await recommend_favorite_genres(request.genres)
+
+        if not payload:
+            raise HTTPException(
+                status_code=404,
+                detail="Nenhum filme encontrado para os gêneros informados.",
+            )
+
+        return {"data": payload}
+
+    except HTTPException:
+        raise
+
+    except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível gerar a recomendação.",
+        ) from exc
+
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível consultar o catálogo de filmes.",
+        ) from exc
+
+
+# NOVO ENDPOINT 3 - FILME FORA DA CURVA
+
+@router.post(
+    "/recommendations/unexpected",
+    response_model=RecommendationEnvelope,
+)
+async def unexpected_genre_recommendation(
+    request: GenresRequest,
+    x_api_key: str | None = Header(default=None, alias="X-API-Key"),
+):
+    validate_api_key(x_api_key)
+
+    try:
+        payload = await recommend_unexpected_genre(request.genres)
+
+        if not payload:
+            raise HTTPException(
+                status_code=404,
+                detail="Nenhum filme fora dos gêneros informados foi encontrado.",
+            )
+
+        return {"data": payload}
+
+    except HTTPException:
+        raise
+
+    except (httpx.HTTPError, ValueError, RuntimeError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível gerar a recomendação fora da curva.",
+        ) from exc
+
+    except psycopg.Error as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Não foi possível consultar o catálogo de filmes.",
         ) from exc
